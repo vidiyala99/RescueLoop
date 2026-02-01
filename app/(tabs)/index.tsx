@@ -1,98 +1,250 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useEffect, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert, RefreshControl, ImageBackground, Platform } from 'react-native';
+import { useAuth } from '../../context/AuthContext';
+import { StatusBar } from 'expo-status-bar';
+import * as SecureStore from 'expo-secure-store';
+import axios from 'axios';
+import { IconSymbol } from '@/components/ui/icon-symbol';
+import { useRouter } from 'expo-router';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+// Assuming API URL same as in AuthContext - should be centralized but hardcoding for speed/consistency
+const API_URL = 'http://10.0.2.2:8000';
 
-export default function HomeScreen() {
+export default function Dashboard() {
+  const { user, logout } = useAuth();
+  const [batches, setBatches] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const router = useRouter();
+
+  const fetchBatches = async () => {
+    try {
+      const token = await SecureStore.getItemAsync('token');
+      if (!token) return;
+
+      const response = await axios.get(`${API_URL}/batches/`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setBatches(response.data);
+    } catch (e: any) {
+      console.log("Error fetching batches", e);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      fetchBatches();
+    }
+  }, [user]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchBatches();
+  }, []);
+
+  const handleLogout = () => {
+    Alert.alert(
+      "Logout",
+      "Are you sure you want to log out?",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Logout", style: "destructive", onPress: logout }
+      ]
+    );
+  };
+
+
+  const handleReserve = async (batchId: number) => {
+    try {
+      const token = await SecureStore.getItemAsync('token');
+      await axios.post(`${API_URL}/batches/${batchId}/reserve`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      Alert.alert("Success", "You have reserved this batch!");
+      fetchBatches(); // Refresh list
+    } catch (e: any) {
+      Alert.alert("Error", e.response?.data?.detail || "Could not reserve batch");
+    }
+  };
+
+  const renderBatch = ({ item }: { item: any }) => (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <Text style={styles.cardTitle}>{item.description}</Text>
+        <Text style={styles.cardStatus}>{item.state}</Text>
+      </View>
+      <Text style={styles.cardDetail}><Text style={styles.label}>Quantity:</Text> {item.quantity_desc}</Text>
+      <Text style={styles.cardDetail}><Text style={styles.label}>Location:</Text> {item.location}</Text>
+      <Text style={styles.cardDetail}><Text style={styles.label}>Pickup:</Text> {new Date(item.pickup_window_start).toLocaleTimeString()} - {new Date(item.pickup_window_end).toLocaleTimeString()}</Text>
+
+      {user?.role === 'RECIPIENT' && item.state === 'POSTED' && (
+        <TouchableOpacity style={styles.actionButton} onPress={() => handleReserve(item.id)}>
+          <Text style={styles.actionButtonText}>RESERVE NOW</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <View style={styles.container}>
+      <StatusBar style="light" />
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.greeting}>Hello,</Text>
+          <Text style={styles.username}>{user?.full_name || 'User'}</Text>
+        </View>
+        <TouchableOpacity style={styles.logoutBtn} onPress={() => router.push('/profile')}>
+          <IconSymbol name="person.fill" size={24} color="#fff" />
+        </TouchableOpacity>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+
+      </View>
+
+      <View style={styles.content}>
+        <Text style={styles.sectionTitle}>
+          {user?.role === 'DONOR' ? 'Your Donations' : 'Available Food'}
+        </Text>
+
+        {loading ? (
+          <ActivityIndicator color="#fff" style={{ marginTop: 50 }} />
+        ) : (
+          <FlatList
+            data={batches}
+            keyExtractor={(item) => item.id.toString()}
+            renderItem={renderBatch}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#fff" />}
+            ListEmptyComponent={
+              <Text style={styles.emptyText}>No active food batches found.</Text>
+            }
+            contentContainerStyle={{ paddingBottom: 100 }}
+          />
+        )}
+      </View>
+
+      {user?.role === 'DONOR' && (
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={() => Alert.alert("Coming Soon", "Post Food feature is coming next!")}
+        >
+          <IconSymbol name="fork.knife" size={28} color="#000" />
+        </TouchableOpacity>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+    backgroundColor: '#000',
+    paddingTop: 60,
+  },
+  header: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    paddingHorizontal: 20,
+    marginBottom: 20,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  greeting: {
+    color: '#888',
+    fontSize: 16,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
+  username: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  logoutBtn: {
+    padding: 10,
+    backgroundColor: '#333',
+    borderRadius: 20,
+  },
+  content: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+  sectionTitle: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '600',
+    marginBottom: 15,
+    borderLeftWidth: 3,
+    borderLeftColor: '#fff',
+    paddingLeft: 10,
+  },
+  card: {
+    backgroundColor: '#111',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  cardTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  cardStatus: {
+    color: '#4ADE80',
+    fontSize: 12,
+    fontWeight: 'bold',
+    textTransform: 'uppercase',
+    backgroundColor: 'rgba(74, 222, 128, 0.1)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  cardDetail: {
+    color: '#ccc',
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  label: {
+    color: '#888',
+  },
+  actionButton: {
+    backgroundColor: '#fff',
+    marginTop: 15,
+    paddingVertical: 12,
+    borderRadius: 25,
+    alignItems: 'center',
+  },
+  actionButtonText: {
+    color: '#000',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  emptyText: {
+    color: '#666',
+    textAlign: 'center',
+    marginTop: 50,
+    fontStyle: 'italic',
+  },
+  fab: {
     position: 'absolute',
-  },
+    bottom: 30,
+    right: 20,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 5,
+  }
 });

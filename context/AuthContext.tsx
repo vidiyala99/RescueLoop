@@ -57,10 +57,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                 headers: { Authorization: `Bearer ${access_token}` }
             });
             setUser(userRes.data);
-        } catch (e) {
-            console.error(e);
+        } catch (e: any) {
+            console.log("Login failed", e.response?.status);
             throw e;
         }
+
     };
 
     const register = async (email: string, password: string, role: string, fullName: string) => {
